@@ -724,8 +724,15 @@ class Hunter {
 		var keys = ModifierList.keysOf(facade(), item);
 		var verdict = keepSettings.decide(keepAccount, keepHero, keepConstants[at], keys);
 		var why = keepSettings.reason;
-		if (verdict != KeepRule.SELL)
+		if (verdict != KeepRule.SELL) {
+			// A wanted weapon (kept for its preferred modifiers, not by a keep all plan) ends the run when the
+			// account's "Stop when receiving a wanted weapon?" is YES.
+			if (keepSettings.wanted == 1 && keepSettings.stopOnWanted(keepAccount) == "yes") {
+				stopRun("you received a wanted weapon");
+				return "kept, WANTED (" + why + "); stopping";
+			}
 			return "kept (" + why + ")";
+		}
 		if (item.isEquipped)
 			return "kept (equipped)";
 		sell(entry, item);
@@ -1525,14 +1532,14 @@ class Hunter {
 	}
 
 	/** STOP: no new requests; the results show as soon as the ones already sent answer. */
-	function stopRun():Void {
+	function stopRun(why:String = "you pressed STOP"):Void {
 		if (!busy || stopAt > 0)
 			return;
 		stopAt = haxe.Timer.stamp();
 		queue = [];
 		if (failure == "")
-			failure = "you pressed STOP";
-		log.add((runOpen ? "open" : "abandon") + ": STOP pressed at " + done + " / " + target + " (" + inFlight.length + " requests and "
+			failure = why;
+		log.add((runOpen ? "open" : "abandon") + ": stopping (" + why + ") at " + done + " / " + target + " (" + inFlight.length + " requests and "
 			+ sellIds.length + " sales still waiting)");
 		sendNext = true;
 	}

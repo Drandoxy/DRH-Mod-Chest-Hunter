@@ -97,11 +97,15 @@ class KeepSettings {
 		});
 	}
 
+	/** 1 when the last decide() kept the weapon for its preferred modifiers (a wanted weapon). */
+	public var wanted(default, null) = 0;
+
 	/** Why the last decide() decided as it did (for the log). */
 	public var reason(default, null) = "";
 
 	/** "keep" or "sell" for a weapon with these modifier keys (ModifierList.keysOf). */
 	public function decide(account:String, hero:String, weapon:String, keys:Array<String>):String {
+		wanted = 0;
 		var m = mode(account, hero, weapon);
 		if (m == OFF) {
 			reason = "plan off";
@@ -110,6 +114,9 @@ class KeepSettings {
 		var r = rule(account, hero, weapon);
 		var verdict = r.decide(keys);
 		reason = r.all != "off" ? r.describe() : r.matches(keys) + " of " + r.needed() + " needed preferred modifiers";
+		// Kept for its preferred modifiers (keep some), not by a keep all plan: a wanted weapon.
+		if (r.all == "off" && verdict == KeepRule.KEEP)
+			wanted = 1;
 		return verdict;
 	}
 

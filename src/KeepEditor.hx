@@ -274,7 +274,7 @@ class KeepEditor {
 			row(i, x - originX, y - originY, columnWidth, rowHeight, frame, slotBounds, painted, tooltipClass);
 		}
 		scroller.done(art, listHeight);
-		// "Stop when receiving a wanted weapon?" left of SAVE (not used yet: wanted weapons come later).
+		// "Stop when receiving a wanted weapon?" left of SAVE: a weapon kept for its preferred modifiers ends the run.
 		if (p.left != null && p.left.root != null) {
 			var saveBounds = p.left.root.getBounds(art);
 			// One row, close to the left edge: the question, then small NO / YES buttons.
