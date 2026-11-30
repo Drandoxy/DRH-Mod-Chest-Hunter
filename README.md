@@ -1,0 +1,62 @@
+# Chest Hunter
+
+<!-- drh:show -->
+Chest Hunter adds two square **+** buttons to the inventory chest card, next to UNLOCK and ABANDON.
+
+- **Open more**: pick how many chests or item boxes of the selected type to open (RESET, -, +, MAX, or type the number). Your keys are used first; for the rest a key is bought with coins (never gems). A confirmation shows the keys used and the coins spent. Chests open quickly without the reveal animation, for the hero selected on the chest card. A STOP button ends the run early. At the end a popup lists every weapon (with its level, modifiers and the usual pop-ups) and item gained. When + and MAX turn grey, pressing them tells you why (not enough coins, or no more chests of that type).
+- **Auto keep / sell settings** (weapon chests): per hero, every weapon type it can use, with OFF / ON and a plan. The default plan keeps everything. EDIT sets auto keep all, auto sell all, or keep only weapons with at least 1 to 3 of the modifiers you tick (main and extra modifiers in two columns); the others are sold right after opening and shown as SOLD in the results. "Apply for all weapons" copies the ticked modifiers and the count to every weapon type of the hero.
+- **Abandon more**: pick how many chests of the selected type to abandon, confirm once, and they are abandoned.
+
+The run stops on its own when weapon storage is full (auto sell frees places as it goes), the coins run out or the server reports an error. Item boxes whose reward is already at its 99 stack limit are opened again for free; the run stops when every reward of the box is full.
+
+Every chest request, server reply and server error is written to `chest-hunter-log.txt` in the mod's data folder, together with chest counts, keys and free weapon storage.
+<!-- /drh:show -->
+
+## Screenshots
+
+The **+** buttons on the chest card:
+
+![Chest card](docs/screenshots/01-card-plus-buttons.png)
+
+Open more, with the hero the weapons are for and the auto keep / sell settings:
+
+![Open more](docs/screenshots/02-open-more-picker.png)
+
+The confirmation with the keys and coins it costs:
+
+![Confirmation](docs/screenshots/03-open-confirm.png)
+
+Opening, with the STOP button:
+
+![Opening](docs/screenshots/04-opening-progress.png)
+
+The results: kept weapons and items first, then the weapons the settings sold, marked SOLD:
+
+![Results](docs/screenshots/05-open-results-auto-sold.webp)
+
+Abandon more:
+
+![Abandon more](docs/screenshots/06-abandon-more-picker.png)
+
+Auto keep / sell settings of one hero:
+
+![Auto keep / sell settings](docs/screenshots/07-keep-sell-settings.webp)
+
+EDIT for one weapon type: keep only weapons with enough preferred modifiers, or auto sell / keep all:
+
+![Keep some](docs/screenshots/08-edit-plan-keep-some.webp)
+
+![Sell all](docs/screenshots/09-edit-plan-sell-all.webp)
+
+## Notes
+
+- Requires DRH 18 or 19 and API 1.5 (`extends`). Restart the game after installing.
+- Keys are bought with coins only, never with gems. Item boxes are paid with coins when they open, as in the game.
+- Up to 3 requests are sent at once. Selling is the game's normal sell: sold weapons are gone.
+- A weapon has at most 2 main (starred) modifiers and 1 extra modifier, so a count of 3 needs at least one extra modifier ticked.
+- "Stop when receiving a wanted weapon?" is saved but does nothing yet.
+- Settings are saved per account and hero in `keep-settings.json` in the mod's data folder.
+
+## License
+
+GPL-3.0, see [LICENSE](LICENSE).
