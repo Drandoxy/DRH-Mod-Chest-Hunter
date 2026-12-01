@@ -56,6 +56,10 @@ EDIT for one weapon type: keep only weapons with enough preferred modifiers, or 
 - A weapon has at most 2 main (starred) modifiers and 1 extra modifier, so a count of 3 needs at least one extra modifier ticked.
 - Settings are saved per account and hero in `keep-settings.json` in the mod's data folder.
 
+## Credits
+
+The base idea of opening many chests at once comes from [Multi Chest Opener](https://github.com/clawsuit/DRH-Mod-MultiChestOpener) by [iClawSuit](https://github.com/clawsuit). Chest Hunter is a separate mod with its own UI, written from scratch, and adds the auto keep / sell settings on top of that idea.
+
 ## License
 
 GPL-3.0, see [LICENSE](LICENSE).
