@@ -29,4 +29,13 @@ class Loot {
 	public function isWeapon():Bool {
 		return weaponId > 0;
 	}
+
+	public function isKey():Bool {
+		return !isWeapon() && glow >= 0;
+	}
+
+	/** Gems ("50 Gems"): told apart by their picture or name. */
+	public function isGem():Bool {
+		return !isWeapon() && !isKey() && (Std.string(iconName) + " " + Std.string(name)).toLowerCase().indexOf("gem") >= 0;
+	}
 }

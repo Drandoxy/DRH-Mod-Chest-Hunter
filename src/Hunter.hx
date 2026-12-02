@@ -33,7 +33,7 @@ class Hunter {
 	 */
 	static inline var NO_AWARD_LIMIT = 100;
 
-	/** Weapon chests: OPEN is disabled when weapon storage has no free place (the run also stops when storage is full). */
+	/** OPEN is disabled when weapon storage has no free place (the run also stops when it is full), unless Full Inventory is on. */
 	static inline var STORAGE_LIMIT = true;
 
 	/** Drop requests waiting for the server at the same time. */
@@ -52,6 +52,8 @@ class Hunter {
 	var owned = 0;
 	/** Weapon storage has no free place: OPEN is disabled. */
 	var storageFull = false;
+	/** Whether the Full Inventory mod is active (set by Main). */
+	public var fullInventoryActive:Void->Bool;
 	var number:TextField;
 	var numberRect:Rectangle;
 	// + and MAX turn grey at the limit; pressing them then says why (limitReason).
@@ -226,7 +228,8 @@ class Hunter {
 	/**
 	 * Open more: the same picker as Abandon more, up to the number of chests and keys owned. Chests are opened
 	 * without the reveal animation (no reveal popup at all), 3 at a time, and everything they give is kept.
-	 * The run stops when weapon storage is full, the keys run out, or the server reports an error.
+	 * The run stops when weapon storage is full (never with Full Inventory on), the keys run out, or the server
+	 * reports an error.
 	 */
 	/** fromPopup: opened again from the confirmation's CANCEL, while that popup is still closing. */
 	public function openMore(chest:ChestKind, start:Int = 1, fromPopup:Bool = false):Void {
@@ -240,21 +243,18 @@ class Hunter {
 		var coins = Std.int(f.dbAccountInfo.basicCurrency);
 		var affordable = price > 0 && Chests.keyOfferId(f, chest.gmId) > 0 ? Std.int(coins / price) : 0;
 		log.add("open more opened for " + chest.name + ": " + available + " chests, " + keys + " keys, " + coins + " coins, key price " + price
-			+ " | " + ChestLog.describe(f));
+			+ (fullInventory() ? ", Full Inventory on" : "") + " | " + ChestLog.describe(f));
 		if (available <= 0)
 			return;
 		// As many as the chests owned, or the keys owned plus the keys the coins can buy, whichever is smaller.
 		var limit = keys + affordable;
-		// Weapon chests: no free place at all disables OPEN. Otherwise any number can be picked: auto sell frees
-		// places during the run, and the run stops by itself if storage fills up.
-		var free = -1;
-		if (!Chests.isItemBox(chest.gmId)) {
+		// Weapon chests and item boxes: no free place at all disables OPEN (the same rule as openBlock, so a run
+		// that can be confirmed can also start). Otherwise any number can be picked: auto sell frees places during
+		// the run, and the run stops by itself if storage fills up. With Full Inventory there is no storage check.
+		if (STORAGE_LIMIT && !fullInventory()) {
 			var inv = ChestLog.inventory(f);
-			free = inv == null ? 0 : Std.int(inv.storageLimitWeapon) - Std.int(inv.unequippedWeaponCount);
-			if (free < 0)
-				free = 0;
 			// No free place: the picker opens with its OPEN button disabled and says why.
-			if (free == 0 && STORAGE_LIMIT)
+			if (inv == null || !roomToOpen(inv, chest.gmId, 0))
 				storageFull = true;
 		}
 		if (limit <= 0) {
@@ -435,11 +435,23 @@ class Hunter {
 			if (coins - keyPrice * buysPending < keyPrice)
 				return "not enough coins for another key";
 		}
-		var free = Std.int(inv.storageLimitWeapon) - Std.int(inv.unequippedWeaponCount);
-		// Each open may add a weapon: never more requests than free places (the game's own check otherwise).
-		if (free - inFlight.length <= 0 && !(inFlight.length == 0 && inv.hasRoomToOpenChest(cast kind.gmId)))
+		if (!fullInventory() && !roomToOpen(inv, kind.gmId, inFlight.length))
 			return "weapon storage is full";
 		return "";
+	}
+
+	/** Full Inventory is on: chests open past the weapon storage limit (the server accepts it), so no storage check. */
+	function fullInventory():Bool {
+		return fullInventoryActive != null && fullInventoryActive();
+	}
+
+	/**
+	 * Room for one more open with `waiting` requests still unanswered. Each open may add a weapon: never more
+	 * requests than free places; with none waiting, the game's own check (it also allows the last chest of a stack).
+	 */
+	static function roomToOpen(inv:account.DBInventoryInfo, gmId:Int, waiting:Int):Bool {
+		var free = Std.int(inv.storageLimitWeapon) - Std.int(inv.unequippedWeaponCount);
+		return free - waiting > 0 || (waiting == 0 && inv.hasRoomToOpenChest(cast gmId));
 	}
 
 	/** Opens with a key owned, or first buys one with coins (the game's own key purchase) and then opens. */
@@ -799,20 +811,26 @@ class Hunter {
 		unjudged = left;
 	}
 
-	/** Kept weapons first, then the items, then the sold weapons; each group in opening order. */
+	/** Keys first, then gems, the other items, the kept weapons and the sold weapons; each group in opening order. */
 	function resultOrder():Array<Loot> {
-		var kept:Array<Loot> = [];
+		var keys:Array<Loot> = [];
+		var gems:Array<Loot> = [];
 		var items:Array<Loot> = [];
+		var kept:Array<Loot> = [];
 		var sold:Array<Loot> = [];
 		for (entry in loot) {
 			if (entry.isWeapon() && entry.sold == 1)
 				sold.push(entry);
 			else if (entry.isWeapon())
 				kept.push(entry);
+			else if (entry.isKey())
+				keys.push(entry);
+			else if (entry.isGem())
+				gems.push(entry);
 			else
 				items.push(entry);
 		}
-		return kept.concat(items).concat(sold);
+		return keys.concat(gems).concat(items).concat(kept).concat(sold);
 	}
 
 	function findItem(stackableId:Int):Loot {
@@ -1103,20 +1121,31 @@ class Hunter {
 	/** Controller: the picker row sits above the native ABANDON (left) and CANCEL (right) buttons. */
 	function link(p:Popup, reset:UIButton, minus:UIButton, plus:UIButton, maxButton:UIButton, ?settings:UIButton):Void {
 		try {
+			// The picker links again when + and MAX are redrawn: the game refuses a second target for the same
+			// direction, so each link is cleared before it is set.
 			var row = [reset, minus, plus, maxButton];
 			for (i in 0...row.length) {
-				if (i > 0)
+				if (i > 0) {
+					row[i].clearLeftNavigation();
 					row[i].leftNavigation = row[i - 1];
-				if (i < row.length - 1)
+				}
+				if (i < row.length - 1) {
+					row[i].clearRightNavigation();
 					row[i].rightNavigation = row[i + 1];
+				}
 				var below = settings != null ? settings : (i < 2 ? p.left : p.right);
-				if (below != null)
+				if (below != null) {
+					row[i].clearDownNavigation();
 					row[i].downNavigation = below;
+				}
 			}
 			if (settings != null) {
+				settings.clearUpNavigation();
 				settings.upNavigation = minus;
-				if (p.left != null)
+				if (p.left != null) {
+					settings.clearDownNavigation();
 					settings.downNavigation = p.left;
+				}
 			}
 			if (p.left != null) {
 				p.left.clearUpNavigation();

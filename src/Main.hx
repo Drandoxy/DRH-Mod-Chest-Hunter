@@ -45,6 +45,7 @@ class Main extends mods.api.Mod {
 		log = new ChestLog(ctx.data, function(message) ctx.log(message));
 		hunter = new Hunter(facade, log, refreshInventory, function():Dynamic return currentInventory());
 		hunter.keepSettings = new KeepSettings(ctx.data);
+		hunter.fullInventoryActive = function():Bool return ctx.isActive("full_inventory");
 		ctx.overlay.addEventListener(Event.ENTER_FRAME, frame);
 	}
 

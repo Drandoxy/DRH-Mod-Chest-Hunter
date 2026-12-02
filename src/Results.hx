@@ -379,8 +379,7 @@ class Results {
 			}
 			holder.addChild(clip);
 			// Gems: about half the tile, centered by their drawn pixels; other pictures fill the icon space.
-			var name = (Std.string(loot.iconName) + " " + Std.string(loot.name)).toLowerCase();
-			if (name.indexOf("gem") >= 0)
+			if (loot.isGem())
 				fitPainted(clip, new Rectangle(-19, -19, 38, 38));
 			else
 				NativeUI.fit(clip, new Rectangle(-36, -36, 72, 72));
