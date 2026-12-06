@@ -643,26 +643,37 @@ class Hunter {
 			return parts.join(" ") + (mods.length == 0 ? "" : " [" + mods.join(", ") + "]") + " -> " + verdict;
 		}
 		var texts:Array<String> = [];
-		// A bundle (for example "1 Rare Key"): its own name, picture and description.
+		// A bundle (for example "9 Booster Potions"): one tile per thing it gives, named without the batch size
+		// ("Booster Potions") and counting everything gained (two of those bundles: x18).
 		if (offer.IsBundle) {
-			var id = -(cast offer.Id : Int);
+			var id = bundleKey(offer);
+			var stackId = bundleStackable(offer);
 			var entry = findItem(id);
 			if (entry == null) {
 				entry = new Loot();
 				entry.stackableId = id;
 				entry.count = 0;
 				var name = GameMasterLocale.getGameMasterSubString("BUNDLE_OFFER_NAME", Std.string(offer.Id));
-				entry.name = name == null || name == "" ? Std.string(offer.BundleName) : name;
+				entry.name = withoutBatch(name == null || name == "" ? Std.string(offer.BundleName) : name);
 				entry.description = offer.BundleDescription == null ? "" : Std.string(offer.BundleDescription);
 				entry.iconSwf = offer.BundleSwfFilepath;
 				entry.iconName = offer.BundleIcon;
+				if (stackId > 0) {
+					// The item's own description, without the bundle's "Nine potions!".
+					var rawStack:Dynamic = f.gameMaster.stackableById.itemFor(stackId);
+					var stack:GMStackable = Std.isOfType(rawStack, GMStackable) ? rawStack : null;
+					if (stack != null) {
+						entry.description = GameMasterLocale.getGameMasterSubString("STACKABLE_DESCRIPTION", stack.Constant);
+						entry.extra = Locale.getString("EQUIP_LIMIT") + stack.EquipLimit;
+					}
+				}
 				// Keys (the store's key tab, or a key picture) glow in their chest type's color.
 				var icon = offer.BundleIcon == null ? "" : Std.string(offer.BundleIcon);
 				if (offer.Tab == "KEY" || icon.indexOf("_keys_") >= 0)
 					entry.glow = Chests.rarityColor(offer.Rarity == null ? "" : Std.string(offer.Rarity));
 				loot.push(entry);
 			}
-			entry.count++;
+			entry.count += bundleAmount(offer);
 			return entry.name;
 		}
 		if (offer.Details != null)
@@ -686,7 +697,7 @@ class Hunter {
 						}
 						loot.push(entry);
 					}
-					entry.count++;
+					entry.count += detail.StackableCount == 0 ? 1 : (cast detail.StackableCount : Int);
 					texts.push(entry.name == "" ? "item " + id : entry.name);
 				} else if (detail.PetId != 0) {
 					var rawPet:Dynamic = f.gameMaster.npcById.itemFor(detail.PetId);
@@ -838,6 +849,75 @@ class Hunter {
 			if (entry.stackableId == stackableId)
 				return entry;
 		return null;
+	}
+
+	/** The power-up a bundle gives, when it gives only one kind of power-up; 0 otherwise. */
+	static function bundleStackable(offer:GMOffer):Int {
+		if (offer.Details == null || offer.Details.length == 0)
+			return 0;
+		var id:Int = cast offer.Details[0].StackableId;
+		for (i in 0...offer.Details.length)
+			if ((cast offer.Details[i].StackableId : Int) != id)
+				return 0;
+		return id;
+	}
+
+	/**
+	 * The tile a bundle's rewards go to: the same for every batch size of one thing ("2 Booster Potions" and
+	 * "9 Booster Potions", "5 Gems" and "50 Gems"), so they add up. Negative, apart from inventory power-up ids.
+	 */
+	static function bundleKey(offer:GMOffer):Int {
+		var stackId = bundleStackable(offer);
+		if (stackId > 0)
+			return -(10000000 + stackId);
+		if (offer.Details != null && offer.Details.length == 1) {
+			var d = offer.Details[0];
+			if (d.Gems > 0)
+				return -20000001;
+			if (d.Coins > 0)
+				return -20000002;
+			if (d.WeaponSlots > 0)
+				return -20000003;
+			if (d.BasicKeys > 0)
+				return -20000011;
+			if (d.UncommonKeys > 0)
+				return -20000012;
+			if (d.RareKeys > 0)
+				return -20000013;
+			if (d.LegendaryKeys > 0)
+				return -20000014;
+		}
+		return -(cast offer.Id : Int);
+	}
+
+	/** How much one bundle gives in all ("9 Booster Potions": 9, "50 Gems": 50); 1 when it has no single amount. */
+	static function bundleAmount(offer:GMOffer):Int {
+		if (offer.Details == null || offer.Details.length == 0)
+			return 1;
+		if (bundleStackable(offer) > 0) {
+			var total = 0;
+			for (i in 0...offer.Details.length)
+				total += offer.Details[i].StackableCount == 0 ? 1 : (cast offer.Details[i].StackableCount : Int);
+			return total;
+		}
+		if (offer.Details.length != 1)
+			return 1;
+		var d = offer.Details[0];
+		var amount:Int = cast(d.Gems + d.Coins + d.WeaponSlots + d.BasicKeys + d.UncommonKeys + d.RareKeys + d.LegendaryKeys);
+		return amount > 0 ? amount : 1;
+	}
+
+	/** A bundle's name without its batch size: "9 Booster Potions" -> "Booster Potions", "1 Rare Key" -> "Rare Key". */
+	static function withoutBatch(name:String):String {
+		if (name == null)
+			return "";
+		var i = 0;
+		while (i < name.length && name.charCodeAt(i) >= 48 && name.charCodeAt(i) <= 57)
+			i++;
+		if (i == 0 || i >= name.length || name.charAt(i) != " ")
+			return name;
+		var rest = StringTools.trim(name.substr(i));
+		return rest == "" ? name : rest;
 	}
 
 	function openResults(f:DBFacade, chest:ChestKind, count:Int, reason:String, got:Array<Loot>, retries:Int, sold:Int, coins:Int):Void {

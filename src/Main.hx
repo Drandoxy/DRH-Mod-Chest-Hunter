@@ -17,6 +17,7 @@ class Main extends mods.api.Mod {
 	var ctx:Context;
 	var log:ChestLog;
 	var hunter:Hunter;
+	var memoryRelease:MemoryRelease;
 	var cards:CardButtons;
 	var inventoryState:State;
 	var subs:Array<modding.ModSubscription> = [];
@@ -46,6 +47,7 @@ class Main extends mods.api.Mod {
 		hunter = new Hunter(facade, log, refreshInventory, function():Dynamic return currentInventory());
 		hunter.keepSettings = new KeepSettings(ctx.data);
 		hunter.fullInventoryActive = function():Bool return ctx.isActive("full_inventory");
+		memoryRelease = new MemoryRelease(ctx);
 		ctx.overlay.addEventListener(Event.ENTER_FRAME, frame);
 	}
 
@@ -77,6 +79,9 @@ class Main extends mods.api.Mod {
 			hunter.frame(now)
 		catch (error:Dynamic)
 			ErrorLog.report("Abandon run step failed", error);
+		// With Game Booster on, it gives the memory back (same code); otherwise Chest Hunter does.
+		if (!ctx.isActive("game_booster"))
+			memoryRelease.tick(now);
 		if (now < next)
 			return;
 		next = now + 0.25;
