@@ -20,6 +20,10 @@ import uI.inventory.UIInventoryItem;
  * star and modifier icons (each with its own pop-up). Items look like their inventory tile with the amount
  * gained, and show their name and description in the mod's own pop-up on hover. When the tiles do not fit, the
  * list scrolls (mouse wheel or the gold handle), with Ascension Helper's scroll bar.
+ *
+ * At most 100 tiles are shown at once: longer results get pages, changed with the arrows under the list or by
+ * swiping (dragging) left or right over it. The tiles of the page left are destroyed, so a run of 1000+ chests
+ * never has more than 100 tiles with their pictures and tooltips alive.
  */
 class Results {
 	/** Tile size in the popup's own space (the whole grid slot, its see-through edge included). */
@@ -27,6 +31,12 @@ class Results {
 
 	/** Room kept on the right for the scroll bar. */
 	public static inline var BAR = 30.;
+
+	/** Most tiles on one page. */
+	public static inline var PAGE = 100;
+
+	/** A drag at least this long (in the popup's space) turns the page. */
+	static inline var SWIPE = 60.;
 
 	var facade:DBFacade;
 	var cells:Array<UIInventoryItem> = [];
@@ -57,6 +67,20 @@ class Results {
 	var cellWidth = TILE;
 	var cellHeight = TILE;
 	var gap = 4.;
+
+	// Pages.
+	var all:Array<Loot> = [];
+	var page = 0;
+	var pages = 1;
+	var invSlot:Dynamic;
+	var tooltipClass:Dynamic;
+	var cols = 1;
+	var left = 0.;
+	var pageLabel:TextField;
+	var prevButton:Sprite;
+	var nextButton:Sprite;
+	var swipeX = 0.;
+	var swipeStage:openfl.display.Stage;
 
 	public function new(facade:DBFacade) {
 		this.facade = facade;
@@ -102,58 +126,176 @@ class Results {
 		return cols * cellWidth + (cols - 1) * gap + BAR;
 	}
 
-	/** Height all tiles need in an area this wide (without a scroll bar), stars included. */
+	/** Height of the page bar under the tiles (only when there is more than one page). */
+	public function pageBarHeight(count:Int):Float {
+		return count > PAGE ? cellHeight * 0.5 : 0;
+	}
+
+	/** Height one page of tiles needs in an area this wide (without a scroll bar), stars and page bar included. */
 	public function gridHeight(count:Int, width:Float):Float {
 		if (count <= 0)
 			return 0;
-		var rows = Math.ceil(count / columns(width));
-		return topRoom() + rows * cellHeight + (rows - 1) * gap + bottomRoom();
+		var shown = count > PAGE ? PAGE : count;
+		var rows = Math.ceil(shown / columns(width));
+		return topRoom() + rows * cellHeight + (rows - 1) * gap + bottomRoom() + pageBarHeight(count);
 	}
 
 	public function build(parent:Sprite, area:Rectangle, loot:Array<Loot>):Void {
 		if (swf == null || loot.length == 0)
 			return;
 		ui = new NativeUI(swf, facade);
-		view = area;
+		all = loot;
+		pages = Std.int(Math.ceil(loot.length / PAGE));
+		var bar = pageBarHeight(loot.length);
+		view = new Rectangle(area.x, area.y, area.width, Math.max(cellHeight, area.height - bar));
 		viewport = new Sprite();
-		viewport.x = area.x;
-		viewport.y = area.y;
-		// An invisible fill so the mouse wheel works anywhere in the list, not only over tiles.
+		viewport.x = view.x;
+		viewport.y = view.y;
+		// An invisible fill so the mouse wheel and swipes work anywhere in the list, not only over tiles.
 		viewport.graphics.beginFill(0, 0.01);
-		viewport.graphics.drawRect(0, 0, area.width, area.height);
+		viewport.graphics.drawRect(0, 0, view.width, view.height);
 		viewport.graphics.endFill();
-		viewport.scrollRect = new Rectangle(0, 0, area.width, area.height);
+		viewport.scrollRect = new Rectangle(0, 0, view.width, view.height);
 		parent.addChild(viewport);
 		content = new Sprite();
 		viewport.addChild(content);
-		// The scroll bar takes room only when some row does not fit.
-		var scrolling = gridHeight(loot.length, area.width) > area.height + 1;
-		var usable = scrolling ? area.width - BAR : area.width;
-		var cols = columns(usable);
+		// The scroll bar takes room only when some row of a full page does not fit.
+		var shown = loot.length > PAGE ? PAGE : loot.length;
+		var scrolling = gridHeight(shown, view.width) > view.height + 1;
+		var usable = scrolling ? view.width - BAR : view.width;
+		cols = columns(usable);
 		// The block of full rows is centered; a last, shorter row starts at the left under it.
-		var used = Math.min(loot.length, cols);
-		var left = (usable - (used * cellWidth + (used - 1) * gap)) / 2;
+		var used = Math.min(shown, cols);
+		left = (usable - (used * cellWidth + (used - 1) * gap)) / 2;
 		tip = new Tip(parent, area);
 		loader = new AssetLoadingComponent(facade);
-		var invSlot = swf.getClass("inv_slot");
-		var tooltip = swf.getClass("DR_weapon_tooltip");
-		// Row by row from the top left corner.
-		for (i in 0...loot.length) {
-			var col = i % cols;
-			var row = Std.int(i / cols);
-			var x = left + col * (cellWidth + gap);
-			var y = topRoom() + row * (cellHeight + gap);
-			try
-				tileFor(content, loot[i], x, y, invSlot, tooltip)
-			catch (error:Dynamic)
-				ErrorLog.report("Could not show a result tile", error);
-		}
-		var rows = Math.ceil(loot.length / cols);
-		contentHeight = topRoom() + rows * cellHeight + (rows - 1) * gap + bottomRoom();
+		invSlot = swf.getClass("inv_slot");
+		tooltipClass = swf.getClass("DR_weapon_tooltip");
 		if (scrolling)
 			scrollBar(parent);
 		viewport.addEventListener(MouseEvent.MOUSE_WHEEL, wheel);
+		if (pages > 1) {
+			pageBar(parent, new Rectangle(area.x, view.bottom, area.width, bar));
+			// Capture phase: the tiles stop their own mouse-down events.
+			viewport.addEventListener(MouseEvent.MOUSE_DOWN, swipeStart, true);
+		}
+		showPage(0);
 		parent.setChildIndex(tip.root, parent.numChildren - 1);
+	}
+
+	/** Shows page `index`: the tiles of the page before are destroyed first. */
+	function showPage(index:Int):Void {
+		if (disposed || content == null)
+			return;
+		page = index < 0 ? 0 : (index >= pages ? pages - 1 : index);
+		clearTiles();
+		while (content.numChildren > 0)
+			content.removeChildAt(0);
+		var first = page * PAGE;
+		var last = first + PAGE > all.length ? all.length : first + PAGE;
+		for (i in first...last) {
+			var n = i - first;
+			var x = left + (n % cols) * (cellWidth + gap);
+			var y = topRoom() + Std.int(n / cols) * (cellHeight + gap);
+			try
+				tileFor(content, all[i], x, y, invSlot, tooltipClass)
+			catch (error:Dynamic)
+				ErrorLog.report("Could not show a result tile", error);
+		}
+		var rows = Math.ceil((last - first) / cols);
+		contentHeight = topRoom() + rows * cellHeight + (rows - 1) * gap + bottomRoom();
+		scroll(0);
+		if (pageLabel != null)
+			pageLabel.text = "Page " + (page + 1) + " / " + pages + "   (" + (first + 1) + "-" + last + " of " + all.length + ")";
+		if (prevButton != null)
+			prevButton.alpha = page > 0 ? 1 : 0.35;
+		if (nextButton != null)
+			nextButton.alpha = page < pages - 1 ? 1 : 0.35;
+	}
+
+	/** Destroys the tiles shown now (their game tiles, tooltips and modifier strips). */
+	function clearTiles():Void {
+		for (s in strips)
+			safely(function() s.dispose());
+		strips = [];
+		for (c in cells)
+			safely(function() c.destroy());
+		cells = [];
+		if (tip != null)
+			tip.hide();
+	}
+
+	/** Gold arrows and "Page 2 / 11 (101-200 of 1038)" under the list. */
+	function pageBar(parent:Sprite, area:Rectangle):Void {
+		var size = Std.int(Math.max(12, area.height * 0.5));
+		pageLabel = new TextField();
+		pageLabel.defaultTextFormat = new openfl.text.TextFormat(Look.font, size, 0xFFFFFF, true, null, null, null, null, "center");
+		pageLabel.embedFonts = Look.embedded;
+		pageLabel.selectable = false;
+		pageLabel.mouseEnabled = false;
+		pageLabel.filters = [Look.outline()];
+		pageLabel.width = area.width - area.height * 4;
+		pageLabel.height = size * 1.5;
+		pageLabel.x = area.x + area.height * 2;
+		pageLabel.y = area.y + (area.height - pageLabel.height) / 2 + 2;
+		parent.addChild(pageLabel);
+		prevButton = arrowButton(parent, area.x + area.height * 1.2, area.y + area.height / 2, area.height * 0.38, false);
+		nextButton = arrowButton(parent, area.right - area.height * 1.2, area.y + area.height / 2, area.height * 0.38, true);
+	}
+
+	function arrowButton(parent:Sprite, x:Float, y:Float, half:Float, forward:Bool):Sprite {
+		var button = new Sprite();
+		button.x = x;
+		button.y = y;
+		button.buttonMode = true;
+		// A bigger, invisible hit area around the arrow.
+		button.graphics.beginFill(0, 0.01);
+		button.graphics.drawRect(-half * 2, -half * 1.5, half * 4, half * 3);
+		button.graphics.endFill();
+		button.graphics.lineStyle(1.5, 0x130A02);
+		button.graphics.beginFill(0xFFC600);
+		var dir = forward ? 1 : -1;
+		button.graphics.moveTo(-half * 0.7 * dir, -half);
+		button.graphics.lineTo(half * 0.9 * dir, 0);
+		button.graphics.lineTo(-half * 0.7 * dir, half);
+		button.graphics.lineTo(-half * 0.7 * dir, -half);
+		button.graphics.endFill();
+		button.addEventListener(MouseEvent.CLICK, function(e:MouseEvent) {
+			e.stopImmediatePropagation();
+			turn(forward ? 1 : -1);
+		});
+		parent.addChild(button);
+		return button;
+	}
+
+	function turn(step:Int):Void {
+		var next = page + step;
+		if (next < 0 || next >= pages)
+			return;
+		showPage(next);
+	}
+
+	function swipeStart(e:MouseEvent):Void {
+		swipeX = e.stageX;
+		swipeEnd(null);
+		swipeStage = viewport == null ? null : viewport.stage;
+		if (swipeStage != null)
+			swipeStage.addEventListener(MouseEvent.MOUSE_UP, swipeUp);
+	}
+
+	function swipeUp(e:MouseEvent):Void {
+		var moved = e.stageX - swipeX;
+		swipeEnd(null);
+		// The drag length in the popup's space, whatever the screen scale.
+		var factor = viewport == null ? 1 : Math.max(0.0001, viewport.transform.concatenatedMatrix.a);
+		if (Math.abs(moved / factor) >= SWIPE)
+			turn(moved < 0 ? 1 : -1);
+	}
+
+	function swipeEnd(_:Event):Void {
+		if (swipeStage != null)
+			swipeStage.removeEventListener(MouseEvent.MOUSE_UP, swipeUp);
+		swipeStage = null;
 	}
 
 	function wheel(e:MouseEvent):Void {
@@ -456,12 +598,9 @@ class Results {
 	public function dispose():Void {
 		disposed = true;
 		end(null);
-		for (s in strips)
-			safely(function() s.dispose());
-		strips = [];
-		for (c in cells)
-			safely(function() c.destroy());
-		cells = [];
+		swipeEnd(null);
+		clearTiles();
+		all = [];
 		if (tip != null)
 			tip.dispose();
 		tip = null;

@@ -9,7 +9,7 @@ Chest Hunter adds two square **+** buttons to the inventory chest card, next to 
 
 The run stops on its own when weapon storage is full (auto sell frees places as it goes), the coins run out or the server reports an error. With weapon storage full, OPEN is disabled for weapon chests and item boxes alike. With the Full Inventory mod active there is no storage check: chests open past the storage limit, as the game allows with that mod. Item boxes whose reward is already at its 99 stack limit are opened again for free; the run stops when every reward of the box is full.
 
-Long runs keep RAM low: old icons the game leaves in its hidden weapon tooltips are cleared, and in town the unused memory is handed back to Windows whenever it has grown by 300 MB. With Game Booster active, Chest Hunter leaves this to Game Booster.
+Long runs keep RAM low: old icons the game leaves in its hidden weapon tooltips are cleared, and in town the unused memory is handed back to Windows whenever it has grown by 300 MB (only once the game has been quiet for 10 seconds, never in the middle of a run). The results list shows at most 100 items per page: change pages with the arrows under it or by swiping left or right, and only the shown page is kept in memory. With Game Booster active, Chest Hunter leaves this to Game Booster.
 
 Every chest request, server reply and server error is written to `chest-hunter-log.txt` in the mod's data folder, together with chest counts, keys and free weapon storage.
 <!-- /drh:show -->
