@@ -97,7 +97,7 @@ class ChestLog {
 		originalError = null;
 	}
 
-	function serverError(error:Dynamic):Void {
+	public function serverError(error:Dynamic):Void {
 		var text = "unknown error";
 		try {
 			if (error != null) {

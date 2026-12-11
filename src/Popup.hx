@@ -111,7 +111,8 @@ class Popup {
 	}
 
 	/** Replaces the title with "Chest Hunter - <action> more": action in its color with a yellow glow. */
-	public function setTitle(action:String, actionColor:Int, rest:String = " more"):Void {
+	/** rest is required: DRH's script compiler mishandles optional String arguments (fixed after DRH 20). */
+	public function setTitle(action:String, actionColor:Int, rest:String):Void {
 		if (title == null)
 			return;
 		var yellow = title.textColor;

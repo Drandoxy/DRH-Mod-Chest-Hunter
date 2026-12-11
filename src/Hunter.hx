@@ -25,7 +25,10 @@ import openfl.text.TextField;
  * Abandoning asks for a confirmation first.
  */
 class Hunter {
-	static inline var REPLY_TIMEOUT = 20.0;
+	static inline var REPLY_TIMEOUT = 40.0;
+
+	/** Requests that may fail in a row because of the connection before the run stops. */
+	static inline var LOST_LIMIT = 5;
 
 	/**
 	 * "did not award anything" answers in a row before giving up, while some reward of the box still has room
@@ -117,6 +120,9 @@ class Hunter {
 	var sentRows:Array<Int> = [];
 	var goneRows:Array<Int> = [];
 	var noAwardTotal = 0;
+	/** Requests lost to the connection in a row, and the rows to open again whose key is already owned. */
+	var lostInARow = 0;
+	var keyRows:Array<Int> = [];
 	var results:Results;
 	var resultsPopup:Popup;
 
@@ -259,7 +265,7 @@ class Hunter {
 		}
 		if (limit <= 0) {
 			show(Popup.one(f, "CHEST_HUNTER_NO_KEYS", "OK", null, function(p:Popup) {
-				p.setTitle("Open", Look.GREEN);
+				p.setTitle("Open", Look.GREEN, " more");
 				rows(p, [
 					[new Segment("You have no keys for", p.messageColor(), p.messageFilters())],
 					[new Segment(chest.plural, chest.color, kindFilters(chest, p))],
@@ -293,7 +299,7 @@ class Hunter {
 		var cost = buy * Chests.keyPrice(f, chest.gmId);
 		show(Popup.two(f, "CHEST_HUNTER_OPEN_CONFIRM", "CONFIRM", function() startRun(chest, chosen, true), "CANCEL", function() openMore(chest, chosen, true),
 			function(p:Popup) {
-				p.setTitle("Open", Look.GREEN);
+				p.setTitle("Open", Look.GREEN, " more");
 				p.swapButtons();
 				var normal = p.messageColor();
 				var filters = p.messageFilters();
@@ -428,7 +434,8 @@ class Hunter {
 	function openBlock(inv:account.DBInventoryInfo):String {
 		if (Chests.isItemBox(kind.gmId) && rewardRoom(kind.gmId) == 0)
 			return FULL_REWARDS;
-		if (opensSent >= keysAtStart) {
+		var keyOwned = queue.length > 0 && keyRows.indexOf(queue[0]) >= 0;
+		if (!keyOwned && opensSent >= keysAtStart) {
 			if (keyOfferId <= 0 || keyPrice <= 0)
 				return "no keys left";
 			var coins = Std.int(facade().dbAccountInfo.basicCurrency);
@@ -456,6 +463,11 @@ class Hunter {
 
 	/** Opens with a key owned, or first buys one with coins (the game's own key purchase) and then opens. */
 	function openOne(inv:account.DBInventoryInfo, id:Int, errorsBefore:Float):Void {
+		// Sent again after a lost request: its key was already there.
+		if (keyRows.remove(id)) {
+			openRequest(inv, id, errorsBefore);
+			return;
+		}
 		var buyFirst = opensSent >= keysAtStart;
 		opensSent++;
 		if (!buyFirst) {
@@ -503,6 +515,15 @@ class Hunter {
 				text = "unreadable error";
 			}
 			log.add("open: buying a key for chest row " + id + " FAILED: " + text);
+			var at = inFlight.indexOf(id);
+			if (!busy || at < 0)
+				return;
+			if (isLost(text) && failure == "") {
+				inFlight.splice(at, 1);
+				inFlightSince.splice(at, 1);
+				retryLost(id, text, false);
+				return;
+			}
 			if (failure == "")
 				failure = "could not buy a key: " + text;
 			opened(id, false, null, errorsBefore);
@@ -515,9 +536,38 @@ class Hunter {
 			+ Chests.keys(facade(), kind.gmId) + " keys)");
 		inv.openChest(cast id, cast heroAvatar, cast heroSkin, function(row:Dynamic, details:Dynamic) {
 			opened(id, true, details, errorsBefore);
-		}, function() {
+		}, Reflect.makeVarArgs(function(args:Array<Dynamic>) {
+			// DRH 20 gives the error only here for a reward that did not fit (code -537) or too few coins (-1501);
+			// older versions give it only to the inventory's error callback, which ChestLog listens to.
+			if (args.length > 0 && args[0] != null)
+				log.serverError(args[0]);
 			opened(id, false, null, errorsBefore);
-		});
+		}));
+	}
+
+	/** The connection lost the request (no answer, or the server was briefly down), rather than the server refusing it. */
+	static function isLost(reason:String):Bool {
+		var text = reason.toLowerCase();
+		for (part in ["timeout", "timed out", "couldn't connect", "could not connect", "couldn't resolve", "could not resolve", "receiving data",
+			"sending data", "unexpected http response: 5"])
+			if (text.indexOf(part) >= 0)
+				return true;
+		return false;
+	}
+
+	/** Opens the chest again after the others, or stops the run after LOST_LIMIT lost requests in a row. */
+	function retryLost(id:Int, reason:String, keyOwned:Bool):Void {
+		lostInARow++;
+		log.add("open: chest row " + id + " request lost (" + reason + "), " + lostInARow + " in a row");
+		if (lostInARow >= LOST_LIMIT) {
+			if (failure == "")
+				failure = "the server did not answer";
+		} else {
+			if (keyOwned)
+				keyRows.push(id);
+			queue.push(id);
+		}
+		sendNext = true;
 	}
 
 	function opened(id:Int, ok:Bool, details:Dynamic, errorsBefore:Float):Void {
@@ -575,6 +625,10 @@ class Hunter {
 				sendNext = true;
 				return;
 			}
+			if (isLost(reason) && failure == "") {
+				retryLost(id, reason, !Chests.isItemBox(kind.gmId));
+				return;
+			}
 			log.add("open: chest row " + id + " FAILED after " + ms + " ms: " + reason);
 			if (failure == "")
 				failure = reason;
@@ -582,6 +636,7 @@ class Hunter {
 			return;
 		}
 		noAwardInARow = 0;
+		lostInARow = 0;
 		done++;
 		dropped.push(id);
 		removeRow(id);
@@ -922,7 +977,7 @@ class Hunter {
 
 	function openResults(f:DBFacade, chest:ChestKind, count:Int, reason:String, got:Array<Loot>, retries:Int, sold:Int, coins:Int):Void {
 		resultsPopup = show(Popup.one(f, "CHEST_HUNTER_OPENED", "OK", function() closeResults(), function(p:Popup) {
-			p.setTitle("Open", Look.GREEN);
+			p.setTitle("Open", Look.GREEN, " more");
 			var size = p.messageSize();
 			var headerHeight = size * 1.6 + (reason != "" ? size * 1.5 : 0) + (retries > 0 ? size * 1.0 : 0) + (sold > 0 ? size * 1.0 : 0);
 			var padding = size * 0.8;
@@ -1004,7 +1059,7 @@ class Hunter {
 
 	function buildPicker(p:Popup):Void {
 		var f = facade();
-		p.setTitle(opening ? "Open" : "Abandon", opening ? Look.GREEN : Look.RED);
+		p.setTitle(opening ? "Open" : "Abandon", opening ? Look.GREEN : Look.RED, " more");
 		p.swapButtons();
 		abandonButton = p.left;
 		var area = p.contentArea();
@@ -1559,7 +1614,7 @@ class Hunter {
 		var f = facade();
 		show(Popup.two(f, "CHEST_HUNTER_CONFIRM", "CONFIRM", function() start(chest, chosen), "CANCEL", function() abandonMore(chest, chosen, true),
 			function(p:Popup) {
-				p.setTitle("Abandon", Look.RED);
+				p.setTitle("Abandon", Look.RED, " more");
 				p.swapButtons();
 				var glowing = p.messageFilters().copy();
 				glowing.push(Look.yellowGlow(p.title == null ? Look.YELLOW : p.title.textColor));
@@ -1604,6 +1659,8 @@ class Hunter {
 		goneRows = [];
 		noAwardInARow = 0;
 		noAwardTotal = 0;
+		lostInARow = 0;
+		keyRows = [];
 		inFlight = [];
 		inFlightSince = [];
 		dropped = [];
@@ -1615,7 +1672,7 @@ class Hunter {
 		log.add((open ? "open" : "abandon") + " start: " + target + " " + chest.name + " (asked " + n + ", " + ids.length + " available) rows " + queue.join(",") + " | "
 			+ ChestLog.describe(f));
 		progress = show(Popup.plain(f, "", function(p:Popup) {
-			p.setTitle(open ? "Open" : "Abandon", open ? Look.GREEN : Look.RED);
+			p.setTitle(open ? "Open" : "Abandon", open ? Look.GREEN : Look.RED, " more");
 			showProgress();
 		}));
 		sendNext = true;
@@ -1636,12 +1693,12 @@ class Hunter {
 		if (stopButton == null) {
 			var width = 170.;
 			stopButton = Look.button(facade(), progress.art, "STOP", new Rectangle(area.x + (area.width - width) / 2, area.y + size * 3 + 6, width, buttonHeight),
-				function() stopRun(), null, null, Look.RED_BUTTON);
+				function() stopRun("you pressed STOP"), null, null, Look.RED_BUTTON);
 		}
 	}
 
 	/** STOP: no new requests; the results show as soon as the ones already sent answer. */
-	function stopRun(why:String = "you pressed STOP"):Void {
+	function stopRun(why:String):Void {
 		if (!busy || stopAt > 0)
 			return;
 		stopAt = haxe.Timer.stamp();
@@ -1802,7 +1859,7 @@ class Hunter {
 			return;
 		}
 		show(Popup.one(f, "CHEST_HUNTER_DONE", "OK", null, function(p:Popup) {
-			p.setTitle("Abandon", Look.RED);
+			p.setTitle("Abandon", Look.RED, " more");
 			// The amount on its own bigger row, the result under it, and why it stopped early if it did.
 			var list:Array<Array<Segment>> = [];
 			var bigRow = -1;

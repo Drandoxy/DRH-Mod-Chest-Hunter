@@ -77,6 +77,7 @@ class Results {
 	var cols = 1;
 	var left = 0.;
 	var pageLabel:TextField;
+	var pageCenter = 0.0;
 	var prevButton:Sprite;
 	var nextButton:Sprite;
 	var swipeX = 0.;
@@ -205,8 +206,12 @@ class Results {
 		var rows = Math.ceil((last - first) / cols);
 		contentHeight = topRoom() + rows * cellHeight + (rows - 1) * gap + bottomRoom();
 		scroll(0);
-		if (pageLabel != null)
-			pageLabel.text = "Page " + (page + 1) + " / " + pages + "   (" + (first + 1) + "-" + last + " of " + all.length + ")";
+		if (pageLabel != null) {
+			pageLabel.text = "PAGE " + (page + 1) + " / " + pages;
+			// Placed by the text's real width: the field's own centering does not work with the game's font.
+			pageLabel.width = pageLabel.textWidth + 8;
+			pageLabel.x = pageCenter - pageLabel.textWidth / 2 - 2;
+		}
 		if (prevButton != null)
 			prevButton.alpha = page > 0 ? 1 : 0.35;
 		if (nextButton != null)
@@ -225,18 +230,17 @@ class Results {
 			tip.hide();
 	}
 
-	/** Gold arrows and "Page 2 / 11 (101-200 of 1038)" under the list. */
+	/** Gold arrows and "PAGE 2 / 11" under the list. */
 	function pageBar(parent:Sprite, area:Rectangle):Void {
 		var size = Std.int(Math.max(12, area.height * 0.5));
 		pageLabel = new TextField();
-		pageLabel.defaultTextFormat = new openfl.text.TextFormat(Look.font, size, 0xFFFFFF, true, null, null, null, null, "center");
+		pageLabel.defaultTextFormat = new openfl.text.TextFormat(Look.font, size, 0xFFFFFF, true);
 		pageLabel.embedFonts = Look.embedded;
 		pageLabel.selectable = false;
 		pageLabel.mouseEnabled = false;
 		pageLabel.filters = [Look.outline()];
-		pageLabel.width = area.width - area.height * 4;
 		pageLabel.height = size * 1.5;
-		pageLabel.x = area.x + area.height * 2;
+		pageCenter = area.x + area.width / 2;
 		pageLabel.y = area.y + (area.height - pageLabel.height) / 2 + 2;
 		parent.addChild(pageLabel);
 		prevButton = arrowButton(parent, area.x + area.height * 1.2, area.y + area.height / 2, area.height * 0.38, false);
