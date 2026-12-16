@@ -113,7 +113,35 @@ class ChestLog {
 	}
 
 	/** Logs chest counts, keys and storage whenever they change (including the game's own opens and drops). */
+	var lastSignature = "";
+
+	/**
+	 * Chest, key and storage counts: when they are the same as last time, the inventory has not changed and
+	 * the full description (a walk over every chest per chest type) is not built again.
+	 */
+	static function signature(inv:DBInventoryInfo):String {
+		var keyCount = 0;
+		var keyList = inv.keys;
+		for (i in 0...keyList.length) {
+			var key = keyList[i];
+			if (key != null) {
+				var count:Int = cast key.count;
+				keyCount += count;
+			}
+		}
+		var limit:Int = cast inv.storageLimitWeapon;
+		var used:Int = cast inv.unequippedWeaponCount;
+		return inv.chests.length + ":" + keyList.length + ":" + keyCount + ":" + used + ":" + limit;
+	}
+
 	public function snapshot(facade:DBFacade, reason:String):Void {
+		var inv = inventory(facade);
+		if (inv == null)
+			return;
+		var sign = signature(inv);
+		if (sign == lastSignature)
+			return;
+		lastSignature = sign;
 		var state = describe(facade);
 		if (state == "" || state == lastState)
 			return;

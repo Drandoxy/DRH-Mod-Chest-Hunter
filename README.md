@@ -52,7 +52,7 @@ EDIT for one weapon type: keep only weapons with enough preferred modifiers, or 
 
 ## Notes
 
-- Requires DRH 18, 19 or 20 and API 1.5 (`extends`). Restart the game after installing.
+- Requires DRH 18 to 21 and API 1.5 (`extends`). Restart the game after installing.
 - Keys are bought with coins only, never with gems. Item boxes are paid with coins when they open, as in the game.
 - Up to 3 requests are sent at once. Selling is the game's normal sell: sold weapons are gone.
 - A weapon has at most 2 main (starred) modifiers and 1 extra modifier, so a count of 3 needs at least one extra modifier ticked.
