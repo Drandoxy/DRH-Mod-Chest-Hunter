@@ -42,6 +42,9 @@ class Hunter {
 	/** Drop requests waiting for the server at the same time. */
 	static inline var PARALLEL = 3;
 
+	/** The game's event for a new account reply: every open screen refreshes on it. */
+	static inline var REFRESH_EVENT = "DB_ACCOUNT_INFO_RESPONSE";
+
 	var facade:Void->DBFacade;
 	var log:ChestLog;
 	var refreshInventory:Void->Void;
@@ -1634,6 +1637,63 @@ class Hunter {
 		startRun(chest, n, false);
 	}
 
+	/** The inventory whose replies go through this run, and the facade whose refresh event is held back. */
+	var replyInventory:account.DBInventoryInfo;
+
+	var heldFacade:DBFacade;
+
+	/**
+	 * Every reply carries the whole account, and the game then refreshes the inventory screen, its side panels and
+	 * more, and asks the server for the map scores: for one chest fine, for hundreds it brings the frame rate down.
+	 * During a run the account data is still read from every reply, but the screens refresh once, at the end.
+	 */
+	function holdRefreshes(f:DBFacade):Void {
+		var inv = ChestLog.inventory(f);
+		if (inv != null && inv != replyInventory) {
+			try {
+				var original:Dynamic = Reflect.field(inv, "mResponseCallback");
+				if (original != null) {
+					var self = this;
+					// Heroes read from a reply keep this callback too, so outside a run it does what the game's does.
+					Reflect.setField(inv, "mResponseCallback", function(details:Dynamic) {
+						if (self.busy)
+							f.dbAccountInfo.parseResponse(details, false);
+						else
+							Reflect.callMethod(null, original, [details]);
+					});
+					replyInventory = inv;
+				}
+			} catch (error:Dynamic) {
+				ErrorLog.report("Could not hold back the inventory refreshes", error);
+			}
+		}
+		if (heldFacade == null && f != null) {
+			heldFacade = f;
+			// Sales answer through the store, with the game's refresh event: stopped before any screen gets it.
+			f.eventManager.addEventListener(REFRESH_EVENT, holdEvent, false, 100000);
+		}
+	}
+
+	function holdEvent(event:openfl.events.Event):Void {
+		if (busy)
+			event.stopImmediatePropagation();
+	}
+
+	/** The one refresh of every screen, for all the replies of the run. */
+	function releaseRefreshes(refresh:Bool):Void {
+		var f = heldFacade;
+		heldFacade = null;
+		if (f == null)
+			return;
+		f.eventManager.removeEventListener(REFRESH_EVENT, holdEvent);
+		if (!refresh || f.dbAccountInfo == null)
+			return;
+		try
+			f.eventManager.dispatchEvent(new events.DBAccountResponseEvent(f.dbAccountInfo))
+		catch (error:Dynamic)
+			ErrorLog.report("Could not refresh the screens after a run", error);
+	}
+
 	function startRun(chest:ChestKind, n:Int, open:Bool):Void {
 		var f = facade();
 		var ids = Chests.ids(f, chest.gmId);
@@ -1667,6 +1727,7 @@ class Hunter {
 		done = 0;
 		failure = "";
 		busy = true;
+		holdRefreshes(f);
 		log.quiet = true;
 		runStarted = haxe.Timer.stamp();
 		log.add((open ? "open" : "abandon") + " start: " + target + " " + chest.name + " (asked " + n + ", " + ids.length + " available) rows " + queue.join(",") + " | "
@@ -1840,6 +1901,7 @@ class Hunter {
 		stopButton = null;
 		stopAt = 0;
 		progressBox = null;
+		releaseRefreshes(true);
 		try
 			refreshInventory()
 		catch (error:Dynamic)
@@ -1880,6 +1942,7 @@ class Hunter {
 
 	public function dispose():Void {
 		busy = false;
+		releaseRefreshes(false);
 		log.quiet = false;
 		for (p in popups)
 			p.close();
