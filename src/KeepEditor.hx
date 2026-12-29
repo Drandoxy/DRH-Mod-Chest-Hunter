@@ -499,7 +499,7 @@ class KeepEditor {
 			if (r.all != "off" && r.action == KeepRule.SELL) {
 				segments.push(new Segment("sell", 0xFF4A4A, filters));
 				segments.push(new Segment(" all", 0xFFFFFF, filters));
-			} else if (r.all != "off") {
+			} else if (r.all != "off" || r.preferred.length == 0) {
 				segments.push(new Segment("keep", 0x2BE02B, filters));
 				segments.push(new Segment(" all", 0xFFFFFF, filters));
 			} else {

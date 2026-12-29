@@ -113,9 +113,9 @@ class KeepSettings {
 		}
 		var r = rule(account, hero, weapon);
 		var verdict = r.decide(keys);
-		reason = r.all != "off" ? r.describe() : r.matches(keys) + " of " + r.needed() + " needed preferred modifiers";
+		reason = r.all != "off" || r.preferred.length == 0 ? r.describe() : r.matches(keys) + " of " + r.needed() + " needed preferred modifiers";
 		// Kept for its preferred modifiers (keep some), not by a keep all plan: a wanted weapon.
-		if (r.all == "off" && verdict == KeepRule.KEEP)
+		if (r.all == "off" && r.preferred.length > 0 && verdict == KeepRule.KEEP)
 			wanted = 1;
 		return verdict;
 	}

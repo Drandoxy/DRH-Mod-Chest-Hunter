@@ -187,7 +187,8 @@ class RuleEditor {
 		scroller.done(section, listHeight);
 		// The count line in its own box across the whole width; APPLY FOR ALL WEAPONS inside it on the right.
 		// A 3 saved without an extra modifier (APPLY FOR ALL WEAPONS from another weapon) is used as 2: show 2.
-		rule.minimum = rule.needed();
+		if (rule.minimum >= 3 && !rule.hasExtra())
+			rule.minimum = 2;
 		countArea = new Rectangle(x0, bottomY, inside.width, bottomHeight);
 		var countBox = box(art, countArea);
 		art.setChildIndex(countBox, art.getChildIndex(section));
@@ -459,8 +460,14 @@ class RuleEditor {
 		var minusX = applyRect.x - 24 - controlsWidth;
 		var n = rule.minimum;
 		var sentence = "Auto keep if the weapon contains at least " + n + " preferred modifier" + (n == 1 ? "" : "s") + " (otherwise auto sell)";
+		var warn = editable() && rule.needed() < n;
+		if (warn && rule.preferred.length == 0)
+			sentence = "No preferred modifiers selected: every weapon is kept";
+		else if (warn)
+			sentence = "Only " + rule.needed() + " of the selected modifiers can be on one weapon, so " + rule.needed() + " is enough to keep it";
 		var textX = countArea.x + BOX_PAD;
-		countParts.push(paragraph(section, sentence, new Rectangle(textX, countArea.y + 2, minusX - 16 - textX, countArea.height - 4), 12, 0xFFFFFF));
+		countParts.push(paragraph(section, sentence, new Rectangle(textX, countArea.y + 2, minusX - 16 - textX, countArea.height - 4), 12,
+			warn ? 0xFFD21F : 0xFFFFFF));
 		var palette = editable() ? Look.GREEN_BUTTON : Look.GREY_BUTTON;
 		var big = h * 0.6;
 		var top = rule.hasExtra() ? 3 : 2;
@@ -546,7 +553,11 @@ class RuleEditor {
 		log.add("auto keep: preferred modifiers and count from " + weapon.Constant + " saved for all weapons: " + rule.describe());
 		if (doneAll != null)
 			doneAll(rule.copy());
-		var n = rule.minimum;
+		if (rule.preferred.length == 0) {
+			toast("No preferred modifiers selected: this keeps every weapon. Saved for all weapons for " + heroName + ".");
+			return;
+		}
+		var n = rule.needed();
 		toast("Auto keep on " + n + " preferred modifier" + (n == 1 ? "" : "s") + " is saved for all weapons for " + heroName
 			+ ". This doesn't turn off \"Auto keep / sell ALL\" automatically.");
 	}
